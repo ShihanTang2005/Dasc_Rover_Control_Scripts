@@ -11,6 +11,7 @@ from visualization_msgs.msg import Marker
 from geometry_msgs.msg import Point, TransformStamped
 from tf2_ros import TransformBroadcaster
 
+from rover_cbf_msgs.msg import CircleObstacleArray
 
 def yaw_from_quat(x, y, z, w):
     """Quaternion -> yaw around z axis."""
@@ -48,6 +49,26 @@ class ViconRvizMarker(Node):
         self.ymin = -4.0
         self.ymax = 4.0
 
+        # read obstacles from ros topic
+        self.declare_parameter("obstacle_topic", "/obstacles")
+        self.declare_parameter("safety_margin", 0.20)
+        self.declare_parameter("robot_radius", 0.28)
+        self.declare_parameter("lookahead", 0.12)
+
+        self.obstacle_topic = self.get_parameter("obstacle_topic").value
+        self.safety_margin = float(self.get_parameter("safety_margin").value)
+        self.robot_radius = float(self.get_parameter("robot_radius").value)
+        self.lookahead = float(self.get_parameter("lookahead").value)
+
+        self.obstacles = []
+
+        self.obstacle_sub = self.create_subscription(
+            CircleObstacleArray,
+            self.obstacle_topic,
+            self.obstacles_cb,
+            10,
+        )
+
         self.timer = self.create_timer(0.3, self.publish_static_markers)
         self.get_logger().info("Vicon RViz marker node started.")
 
@@ -70,7 +91,56 @@ class ViconRvizMarker(Node):
         self.publish_tf(x, y, z, qx, qy, qz, qw)
         self.publish_rover_body(x, y, qx, qy, qz, qw)
         self.publish_heading_arrow(x, y, yaw)
+        self.publish_lookahead_point(x, y, yaw)
         
+    def obstacles_cb(self, msg: CircleObstacleArray):
+        obstacles = []
+
+        if msg.header.frame_id and msg.header.frame_id != "map":
+            self.get_logger().warn(
+                f"Obstacle frame is {msg.header.frame_id}, expected map.",
+                throttle_duration_sec=2.0,
+            )
+
+        for i, obs in enumerate(msg.obstacles):
+            if obs.radius <= 0.0:
+                continue
+
+            obstacles.append({
+                "name": obs.name if obs.name else f"obstacle_{i}",
+                "x": float(obs.center.x),
+                "y": float(obs.center.y),
+                "radius": float(obs.radius),
+            })
+
+        self.obstacles = obstacles
+
+    def publish_lookahead_point(self, x, y, yaw):
+        marker = Marker()
+        marker.header.frame_id = "map"
+        marker.header.stamp = self.get_clock().now().to_msg()
+        marker.ns = "lookahead"
+        marker.id = 8
+        marker.type = Marker.SPHERE
+        marker.action = Marker.ADD
+
+        marker.pose.position.x = float(x + self.lookahead * math.cos(yaw))
+        marker.pose.position.y = float(y + self.lookahead * math.sin(yaw))
+        marker.pose.position.z = 0.18
+        marker.pose.orientation.w = 1.0
+
+        marker.scale.x = 0.12
+        marker.scale.y = 0.12
+        marker.scale.z = 0.12
+
+        marker.color.a = 1.0
+        marker.color.r = 0.0
+        marker.color.g = 0.8
+        marker.color.b = 1.0
+
+        marker.lifetime.sec = 1
+        self.marker_pub.publish(marker)
+
 
     def publish_tf(self, x, y, z, qx, qy, qz, qw):
         t = TransformStamped()
@@ -156,6 +226,7 @@ class ViconRvizMarker(Node):
         self.publish_goal_marker()
         self.publish_goal_text_marker()
         self.publish_goal_line_marker()
+        self.publish_obstacle_markers()
         self.publish_boundary_marker()
 
     def publish_goal_marker(self):
@@ -282,6 +353,95 @@ class ViconRvizMarker(Node):
         marker.points.append(p1)
 
         self.marker_pub.publish(marker)
+
+    def publish_obstacle_markers(self):
+        for i, obs in enumerate(self.obstacles):
+            x = obs["x"]
+            y = obs["y"]
+            radius = obs["radius"]
+
+            marker = Marker()
+            marker.header.frame_id = "map"
+            marker.header.stamp = self.get_clock().now().to_msg()
+            marker.ns = "obstacle"
+            marker.id = 100 + i
+            marker.type = Marker.CYLINDER
+            marker.action = Marker.ADD
+
+            marker.pose.position.x = x
+            marker.pose.position.y = y
+            marker.pose.position.z = 0.12
+            marker.pose.orientation.w = 1.0
+
+            diameter = 2.0 * radius
+            marker.scale.x = diameter
+            marker.scale.y = diameter
+            marker.scale.z = 0.24
+
+            marker.color.a = 0.85
+            marker.color.r = 1.0
+            marker.color.g = 0.2
+            marker.color.b = 0.1
+
+            marker.lifetime.sec = 1
+            self.marker_pub.publish(marker)
+
+            safety = Marker()
+            safety.header.frame_id = "map"
+            safety.header.stamp = self.get_clock().now().to_msg()
+            safety.ns = "obstacle_safety"
+            safety.id = 200 + i
+            safety.type = Marker.CYLINDER
+            safety.action = Marker.ADD
+
+            safety.pose.position.x = x
+            safety.pose.position.y = y
+            safety.pose.position.z = 0.02
+            safety.pose.orientation.w = 1.0
+
+            safe_radius = radius + self.safety_margin
+            safety.scale.x = 2.0 * safe_radius
+            safety.scale.y = 2.0 * safe_radius
+            safety.scale.z = 0.02
+
+            safety.color.a = 0.25
+            safety.color.r = 1.0
+            safety.color.g = 0.8
+            safety.color.b = 0.0
+
+            safety.lifetime.sec = 1
+            self.marker_pub.publish(safety)
+
+            cbf_boundary = Marker()
+            cbf_boundary.header.frame_id = "map"
+            cbf_boundary.header.stamp = self.get_clock().now().to_msg()
+            cbf_boundary.ns = "cbf_boundary"
+            cbf_boundary.id = 300 + i
+            cbf_boundary.type = Marker.LINE_STRIP
+            cbf_boundary.action = Marker.ADD
+
+            cbf_boundary.pose.orientation.w = 1.0
+            cbf_boundary.scale.x = 0.035
+
+            cbf_boundary.color.a = 0.95
+            cbf_boundary.color.r = 1.0
+            cbf_boundary.color.g = 0.15
+            cbf_boundary.color.b = 0.0
+
+            cbf_radius = (
+                self.robot_radius + radius
+                + self.safety_margin + self.lookahead
+            )
+            for k in range(49):
+                angle = 2.0 * math.pi * k / 48.0
+                p = Point()
+                p.x = float(x + cbf_radius * math.cos(angle))
+                p.y = float(y + cbf_radius * math.sin(angle))
+                p.z = 0.055
+                cbf_boundary.points.append(p)
+
+            cbf_boundary.lifetime.sec = 1
+            self.marker_pub.publish(cbf_boundary)
 
 
 def main():
