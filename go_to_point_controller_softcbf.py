@@ -71,6 +71,9 @@ def solve_unicycle_soft_cbf_qp(
     k_v: float,
     slack_weight: float,
     omega_weight: float,
+    actuator_v_real_max: float,
+    actuator_omega_real_max: float,
+    actuator_motor_total_max: float,
 ) -> SoftCBFResult:
     """
     Soft-CBF QP for a unicycle rover.
@@ -122,6 +125,19 @@ def solve_unicycle_soft_cbf_qp(
         u[1] >= -omega_max,
         u[1] <= omega_max,
     ]
+    # Actuator feasibility constraints:
+    # These make sure that the final left/right actuator norm commands
+    # will stay within the physical motor output range.
+    if actuator_v_real_max > 1.0e-6 and actuator_omega_real_max > 1.0e-6:
+        left_norm = u[0] / actuator_v_real_max - u[1] / actuator_omega_real_max
+        right_norm = u[0] / actuator_v_real_max + u[1] / actuator_omega_real_max
+
+        constraints += [
+            left_norm <= actuator_motor_total_max,
+            left_norm >= -actuator_motor_total_max,
+            right_norm <= actuator_motor_total_max,
+            right_norm >= -actuator_motor_total_max,
+        ]
 
     slack = None
     slack_terms = []
@@ -222,10 +238,16 @@ class GoToPointController(Node):
         self.declare_parameter("k_yaw", 1.2)
 
         # Limits
-        self.declare_parameter("v_max", 1.25)      # m/s, slow first test
-        self.declare_parameter("w_max", 3.00)       # rad/s   #keep this same as the param on raspi
+        self.declare_parameter("v_max", 0.5)      # m/s, slow first test
+        self.declare_parameter("w_max", 1.5)       # rad/s
         self.declare_parameter("goal_tolerance", 0.20)  # meter
         self.declare_parameter("yaw_align_threshold_deg", 15.0)
+
+        # Keep this consistent with the Raspberry Pi actuator bridge.
+        # First real test: use 0.60. After validation, both sides can be raised to 1.00.
+        self.declare_parameter("actuator_v_real_max", 1.25)
+        self.declare_parameter("actuator_omega_real_max", 3.00)
+        self.declare_parameter("actuator_motor_total_max", 1.0)
 
         # If no Vicon update for this long, stop
         self.declare_parameter("vicon_timeout", 0.30)
@@ -246,6 +268,10 @@ class GoToPointController(Node):
             float(self.get_parameter("yaw_align_threshold_deg").value)
         )
         self.vicon_timeout = float(self.get_parameter("vicon_timeout").value)
+
+        self.actuator_v_real_max = float(self.get_parameter("actuator_v_real_max").value)
+        self.actuator_omega_real_max = float(self.get_parameter("actuator_omega_real_max").value)
+        self.actuator_motor_total_max = float(self.get_parameter("actuator_motor_total_max").value)
 
         # Latest state
         self.have_pose = False
@@ -350,6 +376,12 @@ class GoToPointController(Node):
             f"lookahead={self.lookahead:.3f}, "
             f"alpha={self.cbf_alpha:.3f}, "
             f"slack_weight={self.soft_cbf_slack_weight:.1f}"
+        )
+        self.get_logger().info(
+            "Actuator QP constraints: "
+            f"v_real_max={self.actuator_v_real_max:.3f}, "
+            f"omega_real_max={self.actuator_omega_real_max:.3f}, "
+            f"motor_total_max={self.actuator_motor_total_max:.3f}"
         )
         self.get_logger().info(
             "Deadzone compensation: "
@@ -571,6 +603,9 @@ class GoToPointController(Node):
                     k_v=self.k_dist,
                     slack_weight=self.soft_cbf_slack_weight,
                     omega_weight=self.soft_cbf_omega_weight,
+                    actuator_v_real_max=self.actuator_v_real_max,
+                    actuator_omega_real_max=self.actuator_omega_real_max,
+                    actuator_motor_total_max=self.actuator_motor_total_max,
                 )
                 v_cmd = result.v
                 w_cmd = result.omega
