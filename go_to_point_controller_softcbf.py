@@ -222,8 +222,8 @@ class GoToPointController(Node):
         self.declare_parameter("k_yaw", 1.2)
 
         # Limits
-        self.declare_parameter("v_max", 0.5)      # m/s, slow first test
-        self.declare_parameter("w_max", 1.5)       # rad/s
+        self.declare_parameter("v_max", 1.25)      # m/s, slow first test
+        self.declare_parameter("w_max", 3.00)       # rad/s   #keep this same as the param on raspi
         self.declare_parameter("goal_tolerance", 0.20)  # meter
         self.declare_parameter("yaw_align_threshold_deg", 15.0)
 
