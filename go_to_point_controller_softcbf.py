@@ -228,6 +228,7 @@ class GoToPointController(Node):
         # --- Parameters ---
         self.declare_parameter("vicon_topic", "/vicon/shihanRover6_10/shihanRover6_10")
         self.declare_parameter("cmd_vel_topic", "/cmd_vel_target")
+        # updated to cmd_vel_target to avoid conflict with the real rover's cmd_vel bridge
 
         # Goal point in Vicon/RViz map frame, unit: meter
         self.declare_parameter("goal_x", 1.0)
