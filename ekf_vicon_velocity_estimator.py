@@ -99,15 +99,15 @@ class EkfViconVelocityEstimator(Node):
         # can be noisier depending on marker geometry.
         self.declare_parameter("meas_std_x", 0.005)      # meters
         self.declare_parameter("meas_std_y", 0.005)      # meters
-        self.declare_parameter("meas_std_yaw", 0.020)    # rad
+        self.declare_parameter("meas_std_yaw", 0.030)    # rad
 
         # Process noise std-like tuning terms. Larger values let the estimate change faster.
         # These are intentionally conservative first-pass values.
         self.declare_parameter("proc_std_x", 0.020)
         self.declare_parameter("proc_std_y", 0.020)
         self.declare_parameter("proc_std_yaw", 0.050)
-        self.declare_parameter("proc_std_v", 0.800)
-        self.declare_parameter("proc_std_omega", 1.500)
+        self.declare_parameter("proc_std_v", 0.300)
+        self.declare_parameter("proc_std_omega", 0.800)
 
         # Initial covariance
         self.declare_parameter("init_std_x", 0.020)
