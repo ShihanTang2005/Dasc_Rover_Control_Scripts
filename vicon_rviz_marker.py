@@ -8,7 +8,7 @@ from rclpy.node import Node
 from vicon_receiver.msg import Position
 
 from visualization_msgs.msg import Marker
-from geometry_msgs.msg import Point, TransformStamped
+from geometry_msgs.msg import Point, PoseStamped, TransformStamped
 from tf2_ros import TransformBroadcaster
 
 from rover_cbf_msgs.msg import CircleObstacleArray
@@ -36,7 +36,7 @@ class ViconRvizMarker(Node):
         self.marker_pub = self.create_publisher(Marker, "/visualization_marker", 10)
         self.tf_broadcaster = TransformBroadcaster(self)
 
-        # 先随便设一个目标点，单位是 meter，后面可以改
+        # Initial goal in meters. RViz 2D Goal Pose updates it through /goal_pose.
         self.goal_x = 1.0
         self.goal_y = -2.0
 
@@ -51,11 +51,13 @@ class ViconRvizMarker(Node):
 
         # read obstacles from ros topic
         self.declare_parameter("obstacle_topic", "/obstacles")
+        self.declare_parameter("goal_topic", "/goal_pose")
         self.declare_parameter("safety_margin", 0.20)
         self.declare_parameter("robot_radius", 0.28)
         self.declare_parameter("lookahead", 0.12)
 
         self.obstacle_topic = self.get_parameter("obstacle_topic").value
+        self.goal_topic = self.get_parameter("goal_topic").value
         self.safety_margin = float(self.get_parameter("safety_margin").value)
         self.robot_radius = float(self.get_parameter("robot_radius").value)
         self.lookahead = float(self.get_parameter("lookahead").value)
@@ -68,9 +70,17 @@ class ViconRvizMarker(Node):
             self.obstacles_cb,
             10,
         )
+        self.goal_sub = self.create_subscription(
+            PoseStamped,
+            self.goal_topic,
+            self.goal_cb,
+            10,
+        )
 
         self.timer = self.create_timer(0.3, self.publish_static_markers)
-        self.get_logger().info("Vicon RViz marker node started.")
+        self.get_logger().info(
+            f"Vicon RViz marker node started. Listening for goals on {self.goal_topic}"
+        )
 
     def vicon_cb(self, msg: Position):
         # Vicon output is likely in mm, convert to meters
@@ -92,6 +102,13 @@ class ViconRvizMarker(Node):
         self.publish_rover_body(x, y, qx, qy, qz, qw)
         self.publish_heading_arrow(x, y, yaw)
         self.publish_lookahead_point(x, y, yaw)
+
+    def goal_cb(self, msg: PoseStamped):
+        self.goal_x = float(msg.pose.position.x)
+        self.goal_y = float(msg.pose.position.y)
+        self.get_logger().info(
+            f"RViz goal updated: x={self.goal_x:.3f}, y={self.goal_y:.3f}"
+        )
         
     def obstacles_cb(self, msg: CircleObstacleArray):
         obstacles = []
