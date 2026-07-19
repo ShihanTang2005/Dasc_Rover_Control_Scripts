@@ -126,8 +126,8 @@ class VelocityTrackingController(Node):
         self.declare_parameter("target_v_stop_threshold", 0.015)
         self.declare_parameter("target_w_stop_threshold", 0.050)
 
-        self.declare_parameter("v_out_max", 1.00)
-        self.declare_parameter("w_out_max", 1.50)
+        self.declare_parameter("v_out_max", 1.25)
+        self.declare_parameter("w_out_max", 3.30)
 
         self.declare_parameter("actual_v_deadband", 0.010)
         self.declare_parameter("actual_w_deadband", 0.030)
@@ -142,29 +142,29 @@ class VelocityTrackingController(Node):
         self.declare_parameter("v_ff_high_scale", 0.65)
 
         # Angular feedforward. Keep identity-ish by default for now.
-        self.declare_parameter("w_feedforward_mode", "identity")  # identity or scale
-        self.declare_parameter("w_feedforward_scale", 1.00)
+        self.declare_parameter("w_feedforward_mode", "scale")  # identity or scale
+        self.declare_parameter("w_feedforward_scale", 1.1)
 
         # Linear velocity feedback. Keep I/D off initially.
-        self.declare_parameter("kp_v", 0.45)
-        self.declare_parameter("ki_v", 0.00)
+        self.declare_parameter("kp_v", 0.35)
+        self.declare_parameter("ki_v", 0.2)
         self.declare_parameter("kd_v", 0.00)
-        self.declare_parameter("v_integral_limit", 1.00)
+        self.declare_parameter("v_integral_limit", 0.70)
 
         # Asymmetric correction:
         # positive small: avoid startup kick
         # negative larger: suppress actual > target overspeed
-        self.declare_parameter("v_positive_correction_limit", 0.05)
-        self.declare_parameter("v_negative_correction_limit", 0.30)
+        self.declare_parameter("v_positive_correction_limit", 0.02)
+        self.declare_parameter("v_negative_correction_limit", 0.80)
         self.declare_parameter("v_error_deadband", 0.025)
 
         # Angular feedback. Usually disable during straight-line tests.
-        self.declare_parameter("kp_w", 0.15)
-        self.declare_parameter("ki_w", 0.00)
+        self.declare_parameter("kp_w", 0.30)
+        self.declare_parameter("ki_w", 0.30)
         self.declare_parameter("kd_w", 0.00)
         self.declare_parameter("w_integral_limit", 1.00)
-        self.declare_parameter("w_positive_correction_limit", 0.12)
-        self.declare_parameter("w_negative_correction_limit", 0.12)
+        self.declare_parameter("w_positive_correction_limit", 0.60)
+        self.declare_parameter("w_negative_correction_limit", 0.60)
         self.declare_parameter("w_error_deadband", 0.050)
 
         self.declare_parameter("enable_v_loop", True)
