@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -e
+
+source /opt/ros/galactic/setup.bash
+source /root/ros2-vicon-receiver/install/setup.bash
+
+export ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-4}
+
+export DIFF_CVAR_HOST_IP=${DIFF_CVAR_HOST_IP:-127.0.0.1}
+export DIFF_CVAR_HOST_PORT=${DIFF_CVAR_HOST_PORT:-41000}
+
+export DIFF_CVAR_CMD_LISTEN_IP=${DIFF_CVAR_CMD_LISTEN_IP:-0.0.0.0}
+export DIFF_CVAR_CMD_LISTEN_PORT=${DIFF_CVAR_CMD_LISTEN_PORT:-41001}
+export DIFF_CVAR_CMD_TOPIC=${DIFF_CVAR_CMD_TOPIC:-/cmd_vel_target}
+
+echo "[docker bridge] ROS_DOMAIN_ID=$ROS_DOMAIN_ID"
+echo "[docker bridge] state -> $DIFF_CVAR_HOST_IP:$DIFF_CVAR_HOST_PORT"
+echo "[docker bridge] cmd <- $DIFF_CVAR_CMD_LISTEN_IP:$DIFF_CVAR_CMD_LISTEN_PORT"
+echo "[docker bridge] publish cmd topic: $DIFF_CVAR_CMD_TOPIC"
+
+python3 /root/ros2-vicon-receiver/scripts/udp_state_bridge_galactic.py

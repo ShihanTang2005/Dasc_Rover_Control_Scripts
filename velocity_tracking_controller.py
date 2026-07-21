@@ -143,7 +143,7 @@ class VelocityTrackingController(Node):
 
         # Angular feedforward. Keep identity-ish by default for now.
         self.declare_parameter("w_feedforward_mode", "scale")  # identity or scale
-        self.declare_parameter("w_feedforward_scale", 1.1)
+        self.declare_parameter("w_feedforward_scale", 1.3)
 
         # Linear velocity feedback. Keep I/D off initially.
         self.declare_parameter("kp_v", 0.35)
@@ -159,12 +159,12 @@ class VelocityTrackingController(Node):
         self.declare_parameter("v_error_deadband", 0.025)
 
         # Angular feedback. Usually disable during straight-line tests.
-        self.declare_parameter("kp_w", 0.30)
+        self.declare_parameter("kp_w", 1.00)
         self.declare_parameter("ki_w", 0.30)
-        self.declare_parameter("kd_w", 0.00)
+        self.declare_parameter("kd_w", 0.1)
         self.declare_parameter("w_integral_limit", 1.00)
-        self.declare_parameter("w_positive_correction_limit", 0.60)
-        self.declare_parameter("w_negative_correction_limit", 0.60)
+        self.declare_parameter("w_positive_correction_limit", 1.60)
+        self.declare_parameter("w_negative_correction_limit", 1.60)
         self.declare_parameter("w_error_deadband", 0.050)
 
         self.declare_parameter("enable_v_loop", True)
