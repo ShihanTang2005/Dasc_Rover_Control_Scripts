@@ -137,18 +137,18 @@ class VelocityTrackingController(Node):
         #   scale     -> v_ff = v_feedforward_scale * v_target
         #   piecewise -> low speed unchanged, high speed compressed
         self.declare_parameter("v_feedforward_mode", "piecewise")
-        self.declare_parameter("v_feedforward_scale", 0.85)
+        self.declare_parameter("v_feedforward_scale", 0.95)
         self.declare_parameter("v_ff_breakpoint", 0.45)
-        self.declare_parameter("v_ff_high_scale", 0.65)
+        self.declare_parameter("v_ff_high_scale", 0.75)
 
         # Angular feedforward. Keep identity-ish by default for now.
         self.declare_parameter("w_feedforward_mode", "scale")  # identity or scale
         self.declare_parameter("w_feedforward_scale", 1.3)
 
         # Linear velocity feedback. Keep I/D off initially.
-        self.declare_parameter("kp_v", 0.35)
+        self.declare_parameter("kp_v", 0.70)
         self.declare_parameter("ki_v", 0.2)
-        self.declare_parameter("kd_v", 0.00)
+        self.declare_parameter("kd_v", 0.1)
         self.declare_parameter("v_integral_limit", 0.70)
 
         # Asymmetric correction:
