@@ -2,17 +2,16 @@
 # Usage:
 #   ./start_rover_stack.sh          # current policy-driven rover stack
 #   ./start_rover_stack.sh basic    # no UDP policy bridge
-#   ./start_rover_stack.sh viz      # current stack plus RViz/obstacle helpers
 SESSION="rover"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WORKSPACE_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 MODE=${1:-policy}
 case "$MODE" in
-    policy|basic|viz)
+    policy|basic)
         ;;
     *)
-        echo "Usage: $0 [policy|basic|viz]" >&2
+        echo "Usage: $0 [policy|basic]" >&2
         exit 2
         ;;
 esac
@@ -49,25 +48,11 @@ run_in_pane "$SESSION:core.2" "python3 movement_controller/velocity_tracking_con
 tmux split-window -v -t $SESSION:core.0
 run_in_pane "$SESSION:core.3" "echo 'Manual shell ready. Try: ros2 topic list'"
 
-if [ "$MODE" = "policy" ] || [ "$MODE" = "viz" ]; then
+if [ "$MODE" = "policy" ] ; then
     tmux new-window -t $SESSION -n "policy"
     run_in_pane "$SESSION:policy.0" "python3 udp_bridge/udp_state_bridge_galactic.py"
 fi
 
-if [ "$MODE" = "viz" ]; then
-    tmux new-window -t $SESSION -n "viz"
-
-    # pane 0: RViz marker
-    run_in_pane "$SESSION:viz.0" "python3 visualization/vicon_rviz_marker.py"
-
-    # pane 1: virtual obstacle publisher
-    tmux split-window -h -t $SESSION:viz
-    run_in_pane "$SESSION:viz.1" "python3 obstacle/virtual_obstacle_publisher.py"
-
-    # pane 2: visualization/manual shell
-    tmux split-window -v -t $SESSION:viz.1
-    run_in_pane "$SESSION:viz.2" "echo 'Visualization shell ready.'"
-fi
 
 tmux select-window -t $SESSION:core
 tmux attach-session -t $SESSION
