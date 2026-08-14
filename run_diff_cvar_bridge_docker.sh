@@ -6,6 +6,9 @@ WORKSPACE_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 source /opt/ros/galactic/setup.bash
 source "$WORKSPACE_DIR/install/setup.bash"
+if [ -f "$SCRIPT_DIR/install/setup.bash" ]; then
+    source "$SCRIPT_DIR/install/setup.bash"
+fi
 
 export ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-4}
 
@@ -21,4 +24,4 @@ echo "[docker bridge] state -> $DIFF_CVAR_HOST_IP:$DIFF_CVAR_HOST_PORT"
 echo "[docker bridge] cmd <- $DIFF_CVAR_CMD_LISTEN_IP:$DIFF_CVAR_CMD_LISTEN_PORT"
 echo "[docker bridge] publish cmd topic: $DIFF_CVAR_CMD_TOPIC"
 
-python3 "$SCRIPT_DIR/udp_bridge/udp_state_bridge_galactic.py"
+exec python3 "$SCRIPT_DIR/udp_bridge/udp_state_bridge_galactic.py"
