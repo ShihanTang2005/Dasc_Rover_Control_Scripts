@@ -254,22 +254,6 @@ Then source the local install space:
 source install/setup.bash
 ```
 
-## Legacy Code
-
-The following components are historical or optional and are not part of the
-default runtime stack:
-
-| Path | Notes |
-|---|---|
-| `legacy_code/go_to_point_controller_softcbf.py` | Early go-to-point and soft-CBF navigation demo |
-| `legacy_code/cbf_core/` | Older CBF-QP helper code |
-| `legacy_code/visualization/` | Older RViz marker code; visualization now lives in `DiffCVaR_NAV2` |
-| `legacy_code/obstacle/` | Older virtual obstacle publisher; virtual obstacle setup now lives in `DiffCVaR_NAV2` |
-
-Do not run legacy controllers together with the current policy stack unless the
-experiment explicitly requires it. In particular, legacy controllers that
-publish `/cmd_vel_target` can conflict with the external policy bridge.
-
 ## Useful Checks
 
 List ROS topics:
