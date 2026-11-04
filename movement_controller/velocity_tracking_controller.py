@@ -5,10 +5,10 @@ velocity_tracking_controller_ff_asymmetric.py
 Velocity feedback controller using EKF velocity estimate, with calibrated/piecewise feedforward.
 
 Architecture:
-  target publisher / soft-CBF  ->  /cmd_vel_target
-  ekf_vicon_velocity_estimator ->  /rover/velocity_estimate
-  this node                    ->  /cmd_vel
-  Raspberry Pi bridge          ->  ActuatorMotors
+  target source                ->  /roverpi1/cmd_vel_target
+  ekf_vicon_velocity_estimator ->  /roverpi1/velocity_estimate
+  this node                    ->  /roverpi1/cmd_vel
+  Mesh UDP sender              ->  physical rover
 
 Key changes from the previous asymmetric controller:
   1) Do NOT use v_target directly as feedforward by default.
@@ -24,7 +24,6 @@ Reason:
   A direct feedforward v_ff = v_target is too aggressive in the high-speed region.
 """
 
-import math
 import time
 
 import rclpy
@@ -114,14 +113,14 @@ class VelocityTrackingController(Node):
     def __init__(self):
         super().__init__("velocity_tracking_controller")
 
-        self.declare_parameter("target_topic", "/cmd_vel_target")
-        self.declare_parameter("velocity_estimate_topic", "/rover/velocity_estimate")
-        self.declare_parameter("output_topic", "/cmd_vel")
+        self.declare_parameter("target_topic", "/roverpi1/cmd_vel_target")
+        self.declare_parameter("velocity_estimate_topic", "/roverpi1/velocity_estimate")
+        self.declare_parameter("output_topic", "/roverpi1/cmd_vel")
 
         self.declare_parameter("control_rate_hz", 30.0)
         self.declare_parameter("target_timeout_sec", 0.50)
         self.declare_parameter("velocity_timeout_sec", 0.50)
-        self.declare_parameter("stale_velocity_fallback", "passthrough")  # passthrough or zero
+        self.declare_parameter("stale_velocity_fallback", "zero")  # passthrough or zero
 
         self.declare_parameter("target_v_stop_threshold", 0.015)
         self.declare_parameter("target_w_stop_threshold", 0.050)
@@ -263,7 +262,7 @@ class VelocityTrackingController(Node):
         if self.target_topic == self.output_topic:
             self.get_logger().error(
                 "target_topic and output_topic are the same. "
-                "Use /cmd_vel_target as target and /cmd_vel as output."
+                "Use /<rover>/cmd_vel_target as target and /<rover>/cmd_vel as output."
             )
 
     def target_cb(self, msg):

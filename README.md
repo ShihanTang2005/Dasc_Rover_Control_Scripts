@@ -1,300 +1,170 @@
-# Rover Runtime Bridge
+# Vicon EKF/PID with Mesh cmd_vel forwarding
 
-This directory contains the rover-side ROS2 runtime layer for the Vicon rover
-experiments.
-
-Its current responsibility is intentionally narrow:
+This branch contains only the real-rover control path for `roverpi1`,
+`roverpi2`, and `roverpi3`:
 
 ```text
-Vicon pose
-  -> EKF state / velocity estimate
-  -> UDP bridge to the high-level policy repo
-  -> /cmd_vel_target
-  -> PID velocity tracker
-  -> /cmd_vel
-  -> rover actuator bridge
+Vicon host (lab Wi-Fi)
+        |
+        v
+dual-homed laptop
+  one Vicon client
+  three EKFs
+  three PID velocity trackers
+        |
+        | only final cmd_vel, UDP over the Mesh LAN
+        +----------------+----------------+
+        v                v                v
+     roverpi1         roverpi2         roverpi3
+  UDP receiver     UDP receiver     UDP receiver
+        |                |                |
+  local /cmd_vel   local /cmd_vel   local /cmd_vel
 ```
 
-High-level navigation, policy logic, visualization, and virtual obstacle setup
-live in the separate `DiffCVaR_NAV2` repository. This repository should stay
-focused on the real-rover interface: state estimation, policy communication,
-and low-level velocity tracking.
+Vicon pose, EKF odometry, and velocity estimates remain on the laptop. They do
+not need to cross the Mesh network because the closed-loop EKF/PID calculation
+runs on the laptop. Each rover receives only the final actuator command.
 
-## Quick Start
+## Topic contract on the laptop
 
-On the rover computer:
+| Rover | Vicon input | PID target input | PID output sent over Mesh |
+|---|---|---|---|
+| `roverpi1` | `/vicon/roverpi1/roverpi1` | `/roverpi1/cmd_vel_target` | `/roverpi1/cmd_vel` |
+| `roverpi2` | `/vicon/roverpi2/roverpi2` | `/roverpi2/cmd_vel_target` | `/roverpi2/cmd_vel` |
+| `roverpi3` | `/vicon/roverpi3/roverpi3` | `/roverpi3/cmd_vel_target` | `/roverpi3/cmd_vel` |
+
+The EKF also publishes `/<rover>/velocity_estimate` and
+`/<rover>/ekf_odom` locally on the laptop.
+
+The PID still needs a target on `/<rover>/cmd_vel_target`. This repository no
+longer contains a policy or decision layer. If no other local node or manual
+publisher supplies that target, the PID deliberately outputs zero.
+
+## Laptop setup
+
+The laptop needs two working interfaces and routes:
+
+- lab Wi-Fi route to the Vicon server;
+- Mesh route to the three rover IP addresses.
+
+Start the stack by providing the rover Mesh IPv4 addresses:
 
 ```bash
 cd ~/ros2-vicon-receiver/scripts
-```
 
-Start the normal policy-driven rover stack:
-
-```bash
+LAPTOP_MESH_IP=192.168.50.1 \
+MESH_ROVERPI1_IP=192.168.50.11 \
+MESH_ROVERPI2_IP=192.168.50.12 \
+MESH_ROVERPI3_IP=192.168.50.13 \
 ./start_rover_stack.sh
 ```
 
-This is equivalent to:
+Replace these example addresses with the addresses assigned by the Mesh
+hardware. `LAPTOP_MESH_IP` is optional: when omitted, Linux routing selects the
+source interface. Setting it explicitly is preferable on a dual-homed laptop.
+
+Other variables:
+
+| Variable | Default | Purpose |
+|---|---:|---|
+| `VICON_HOST` | `192.168.1.115` | Vicon server on lab Wi-Fi |
+| `MESH_CMD_PORT` | `42000` | UDP command port on all rovers |
+| `ROS_DOMAIN_ID` | `4` | Laptop-side ROS 2 domain |
+| `MESH_FORWARDING` | `1` | Set to `0` for local EKF/PID testing |
+| `TMUX_SESSION` | `rover` | tmux session name |
+
+The script creates the tmux windows `vicon`, `roverpi1`, `roverpi2`,
+`roverpi3`, and `mesh`.
+
+If this stack still runs inside a Galactic Docker container, that container
+must be able to route packets through the laptop's Mesh interface. Host
+networking is the simplest arrangement; a bridge-isolated container will need
+an explicit route and permission to send UDP to the Mesh subnet.
+
+## Rover setup
+
+Copy this directory, or at least `mesh_transport/` and
+`start_rover_receiver.sh`, to each rover. Start exactly one receiver on each
+physical rover.
+
+On roverpi1:
 
 ```bash
-./start_rover_stack.sh policy
+LAPTOP_MESH_IP=10.42.0.1 ./start_rover_receiver.sh roverpi1
 ```
 
-The script creates a tmux session named `rover` and starts:
-
-| tmux window | Process | Purpose |
-|---|---|---|
-| `core` | Vicon connection | Starts `vicon_receiver` |
-| `core` | EKF velocity estimator | Estimates rover pose, velocity, and odometry from Vicon pose |
-| `core` | velocity tracker | Converts `/cmd_vel_target` into `/cmd_vel` using PID feedback |
-| `core` | manual shell | Shell for checking ROS topics |
-| `policy` | UDP policy bridge | Exchanges rover state and velocity commands with `DiffCVaR_NAV2` or another external policy process |
-
-For low-level testing without the UDP policy bridge:
+On roverpi2 and roverpi3:
 
 ```bash
-./start_rover_stack.sh basic
+LAPTOP_MESH_IP=10.42.0.1 ./start_rover_receiver.sh roverpi2
+LAPTOP_MESH_IP=10.42.0.1 ./start_rover_receiver.sh roverpi3
 ```
 
-This starts Vicon, EKF, the velocity tracker, and a manual shell. Use it when
-manually publishing `/cmd_vel_target` or debugging the low-level tracker.
-
-Stop the stack:
+Each receiver publishes `geometry_msgs/msg/Twist` on its rover-local
+`/cmd_vel`. Override this only if the actuator bridge uses another topic:
 
 ```bash
-tmux kill-session -t rover
+CMD_VEL_TOPIC=/motor/cmd_vel ./start_rover_receiver.sh roverpi1
 ```
 
-`start_rover_stack.sh` kills any existing `rover` tmux session before starting a
-new one.
+The optional `LAPTOP_MESH_IP` filter makes the receiver reject UDP packets from
+other Mesh hosts. Allow UDP port `42000` through each rover's firewall.
 
-## Shell Scripts
+## Safety behavior
 
-There are two shell entry points:
+- The laptop PID outputs zero when its target or Vicon velocity becomes stale.
+- Each rover receiver republishes the latest command at 30 Hz.
+- If no valid UDP command arrives for 0.25 seconds, the receiver publishes zero.
+- Commands are tagged with rover name, sender session, and sequence number;
+  malformed, wrong-rover, duplicate, and out-of-order packets are discarded.
+- The receiver clamps linear speed to `1.25 m/s` and angular speed to
+  `3.30 rad/s` by default.
 
-| File | Purpose |
-|---|---|
-| `start_rover_stack.sh` | Main one-command rover startup script |
-| `run_diff_cvar_bridge_docker.sh` | Standalone UDP policy bridge launcher, useful for Docker or bridge-only debugging |
+The UDP transport is intentionally one-way. It provides link-loss stopping but
+not delivery acknowledgement. If command acknowledgement or rover telemetry is
+needed later, add a separate status channel rather than forwarding the whole
+ROS graph.
 
-`start_rover_stack.sh` sources the ROS environment internally:
+## Bring-up checks
+
+On the laptop, confirm Vicon and EKF data before publishing a nonzero target:
 
 ```bash
-/opt/ros/galactic/setup.bash
-../install/setup.bash
-./install/setup.bash
+ros2 topic hz /vicon/roverpi1/roverpi1
+ros2 topic echo /roverpi1/velocity_estimate
 ```
 
-`../install/setup.bash` comes from the outer `ros2-vicon-receiver` workspace and
-usually provides packages such as `vicon_receiver` and `px4_msgs`.
-`./install/setup.bash` comes from this directory and provides the local message
-package, if it has been built.
-
-## Runtime Data Flow
-
-The current runtime path is:
-
-```text
-/vicon/shihanRover6_10/shihanRover6_10
-  -> ekf_estimator/ekf_vicon_velocity_estimator.py
-  -> /rover/velocity_estimate
-  -> /rover/ekf_odom
-
-/rover/ekf_odom and Vicon obstacle tracks
-  -> udp_bridge/udp_state_bridge_galactic.py
-  -> UDP state packet to DiffCVaR_NAV2
-
-UDP command packet from DiffCVaR_NAV2
-  -> /cmd_vel_target
-  -> movement_controller/velocity_tracking_controller.py
-  -> /cmd_vel
-```
-
-New high-level controllers should normally publish `/cmd_vel_target`, not
-`/cmd_vel`, so the velocity tracker can remain in the loop.
-
-## UDP Policy Bridge
-
-`udp_bridge/udp_state_bridge_galactic.py` connects ROS2 to an external policy
-process over UDP.
-
-ROS -> policy:
-
-| Input topic | Type | Contents |
-|---|---|---|
-| `/rover/ekf_odom` | `nav_msgs/msg/Odometry` | Rover pose and velocity |
-| `/vicon/obstacle_1/obstacle_1` | `vicon_receiver/msg/Position` | Obstacle/human 0 |
-| `/vicon/obstacle_2/obstacle_2` | `vicon_receiver/msg/Position` | Obstacle/human 1 |
-| `/vicon/obstacle_3/obstacle_3` | `vicon_receiver/msg/Position` | Obstacle/human 2 |
-
-The bridge packages rover and obstacle state into JSON and sends it to the
-external policy over UDP.
-
-Policy -> ROS:
-
-| Output topic | Type | Contents |
-|---|---|---|
-| `/cmd_vel_target` | `geometry_msgs/msg/Twist` | Target linear velocity `v` and angular velocity `w` from the policy |
-
-Environment variables:
-
-| Variable | Default | Meaning |
-|---|---|---|
-| `ROS_DOMAIN_ID` | `4` | ROS2 domain id |
-| `DIFF_CVAR_HOST_IP` | `127.0.0.1` | IP address where the policy receives state packets |
-| `DIFF_CVAR_HOST_PORT` | `41000` | UDP port where the policy receives state packets |
-| `DIFF_CVAR_CMD_LISTEN_IP` | `0.0.0.0` | IP address where the bridge listens for policy commands |
-| `DIFF_CVAR_CMD_LISTEN_PORT` | `41001` | UDP port where the bridge listens for policy commands |
-| `DIFF_CVAR_CMD_TOPIC` | `/cmd_vel_target` | ROS topic used for publishing policy velocity commands |
-
-Run the bridge by itself:
+Confirm the Mesh route:
 
 ```bash
-DIFF_CVAR_HOST_IP=192.168.1.100 ./run_diff_cvar_bridge_docker.sh
+ping 10.42.0.11
 ```
 
-If the full stack is already running through `./start_rover_stack.sh` or
-`./start_rover_stack.sh policy`, do not also run
-`run_diff_cvar_bridge_docker.sh`. That would start a second bridge, which may
-conflict on the UDP command port or publish duplicate `/cmd_vel_target`
-messages.
-
-## Code Layout
-
-Active runtime directories:
-
-| Directory | Purpose |
-|---|---|
-| `ekf_estimator/` | EKF state estimation from Vicon pose to rover velocity and odometry |
-| `movement_controller/` | Low-level velocity tracking; currently uses `velocity_tracking_controller.py` |
-| `udp_bridge/` | UDP bridge between ROS2 and the external policy/Docker process |
-| `px4_helper/` | Optional helper bridge from Vicon pose to PX4 visual odometry |
-| `msg/` | Local ROS2 messages kept for compatibility with older CBF/obstacle tooling |
-
-Reference and non-runtime directories:
-
-| Directory | Purpose |
-|---|---|
-| `legacy_code/` | Historical controllers, CBF utilities, RViz markers, and virtual obstacle publishers |
-| `test_code/` | Test and plotting scripts |
-| `*_logs/`, `tmp/` | Experimental outputs and temporary data, not primary source code |
-| `build/`, `install/`, `log/` | Colcon build outputs |
-
-## Main Nodes
-
-### `ekf_estimator/ekf_vicon_velocity_estimator.py`
-
-Estimates body-frame forward velocity and yaw rate from Vicon pose.
-
-Input:
-
-```text
-/vicon/shihanRover6_10/shihanRover6_10
-```
-
-Outputs:
-
-```text
-/rover/velocity_estimate
-/rover/ekf_odom
-```
-
-### `movement_controller/velocity_tracking_controller.py`
-
-The current low-level controller. It does not plan a path or choose target
-velocity. It tracks the upstream policy command on `/cmd_vel_target` and
-publishes the final rover command on `/cmd_vel`.
-
-Inputs:
-
-```text
-/cmd_vel_target
-/rover/velocity_estimate
-```
-
-Output:
-
-```text
-/cmd_vel
-```
-
-### `udp_bridge/udp_state_bridge_galactic.py`
-
-Sends ROS2 rover/obstacle state to the external policy and publishes returned
-`v,w` commands as `/cmd_vel_target`.
-
-### `px4_helper/vicon_to_px4_odom.py`
-
-Optional helper for publishing Vicon-derived visual odometry to PX4. This is not
-part of the default rover stack.
-
-## Messages
-
-This directory is also a ROS2 message package named `rover_cbf_msgs`.
-
-```text
-msg/CircleObstacle.msg
-msg/CircleObstacleArray.msg
-```
-
-These messages are kept mainly for compatibility with older CBF, obstacle, and
-visualization tooling. The current policy-driven runtime does not use virtual
-obstacles from this repository.
-
-Build the message package:
+Publish a zero target first:
 
 ```bash
-cd ~/ros2-vicon-receiver/scripts
-colcon build
+ros2 topic pub --once /roverpi1/cmd_vel_target geometry_msgs/msg/Twist '{}'
 ```
 
-Then source the local install space:
-
-```bash
-source install/setup.bash
-```
-
-## Useful Checks
-
-List ROS topics:
-
-```bash
-ros2 topic list
-```
-
-Check Vicon pose:
-
-```bash
-ros2 topic echo /vicon/shihanRover6_10/shihanRover6_10
-```
-
-Check EKF outputs:
-
-```bash
-ros2 topic echo /rover/velocity_estimate
-ros2 topic echo /rover/ekf_odom
-```
-
-Check policy target velocity:
-
-```bash
-ros2 topic echo /cmd_vel_target
-```
-
-Check final rover command:
+On roverpi1, verify the local output:
 
 ```bash
 ros2 topic echo /cmd_vel
 ```
 
-## Notes for Future Maintainers
+Only after those checks should a low nonzero target be tested.
 
-- Keep this repository focused on the rover-side runtime layer.
-- High-level navigation, visualization, virtual obstacles, and policy logic
-  should live in `DiffCVaR_NAV2`.
-- New experiments should usually publish `/cmd_vel_target`, not `/cmd_vel`,
-  unless intentionally bypassing the velocity tracker.
-- If Vicon object names change, update the default topics in the EKF node and
-  UDP bridge.
-- `build/`, `install/`, `log/`, `*_logs/`, and `tmp/` are build or experiment
-  outputs. They are not the right entry point for understanding the system.
+## Remaining code
+
+| Path | Purpose |
+|---|---|
+| `start_rover_stack.sh` | Laptop Vicon, EKF, PID, and Mesh sender startup |
+| `start_rover_receiver.sh` | Physical-rover Mesh receiver startup |
+| `ekf_estimator/ekf_vicon_velocity_estimator.py` | Vicon pose/velocity EKF |
+| `movement_controller/velocity_tracking_controller.py` | Velocity PID tracker |
+| `mesh_transport/cmd_vel_sender.py` | Laptop ROS-to-UDP sender |
+| `mesh_transport/cmd_vel_receiver.py` | Rover UDP-to-ROS receiver |
+| `mesh_transport/protocol.py` | Fixed command packet format |
+
+The old Jazzy/Galactic policy bridge, Docker bridge launcher, PX4 helper, and
+unused custom ROS messages have been removed.

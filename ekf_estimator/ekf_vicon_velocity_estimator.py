@@ -5,17 +5,17 @@ ekf_vicon_velocity_estimator.py
 Estimate rover forward velocity and yaw rate from Vicon pose using an EKF.
 
 Input:
-  /vicon/shihanRover6_10/shihanRover6_10
+  /vicon/roverpi1/roverpi1
     type: vicon_receiver/msg/Position
     fields: x_trans, y_trans, z_trans, x_rot, y_rot, z_rot, w
 
 Output:
-  /rover/velocity_estimate
+  /roverpi1/velocity_estimate
     type: geometry_msgs/msg/TwistStamped
     twist.linear.x  = EKF-estimated body-frame forward velocity v (m/s)
     twist.angular.z = EKF-estimated yaw rate omega (rad/s)
 
-  /rover/ekf_odom
+  /roverpi1/ekf_odom
     type: nav_msgs/msg/Odometry
     pose  = EKF pose estimate
     twist = EKF velocity estimate
@@ -83,13 +83,13 @@ class EkfViconVelocityEstimator(Node):
         super().__init__("ekf_vicon_velocity_estimator")
 
         # Topics
-        self.declare_parameter("vicon_topic", "/vicon/shihanRover6_10/shihanRover6_10")
-        self.declare_parameter("velocity_topic", "/rover/velocity_estimate")
-        self.declare_parameter("odom_topic", "/rover/ekf_odom")
+        self.declare_parameter("vicon_topic", "/vicon/roverpi1/roverpi1")
+        self.declare_parameter("velocity_topic", "/roverpi1/velocity_estimate")
+        self.declare_parameter("odom_topic", "/roverpi1/ekf_odom")
 
         # Frames
         self.declare_parameter("frame_id", "map")
-        self.declare_parameter("child_frame_id", "base_link_ekf")
+        self.declare_parameter("child_frame_id", "roverpi1/base_link_ekf")
 
         # Timing protection
         self.declare_parameter("min_dt", 0.002)
