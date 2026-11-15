@@ -35,9 +35,9 @@ topics; no custom UDP command bridge is started by the main script.
 Each EKF also publishes `/<rover>/velocity_estimate` and
 `/<rover>/ekf_odom` on the laptop.
 
-The PID needs a target on `/<rover>/cmd_vel_target`. Without a fresh target,
-or when the Vicon velocity estimate becomes stale, the PID publishes a zero
-command.
+The PID needs a target on `/<rover>/cmd_vel_target`, supplied by the keyboard
+or another command source. Without a fresh target, or when the Vicon velocity
+estimate becomes stale, the PID publishes a zero command.
 
 ## Laptop setup
 
@@ -69,6 +69,48 @@ Optional variables:
 
 The script creates the tmux windows `vicon`, `roverpi1`, `roverpi2`, and
 `roverpi3`.
+
+## Keyboard control and outdoor open loop
+
+Run the keyboard in an interactive terminal with the same DDS environment:
+
+```bash
+cd ~/ros2-vicon-receiver/scripts
+source /opt/ros/galactic/setup.bash
+export ROS_DOMAIN_ID=4 ROS_LOCALHOST_ONLY=0
+export RMW_IMPLEMENTATION=rmw_fastrtps_cpp
+export FASTRTPS_DEFAULT_PROFILES_FILE="$PWD/fastdds_mesh.xml"
+python3 keyboard_ctrl.py --speed 0.2 --turn 0.4
+```
+
+W/S drive forward/back; A/D turn; 1/2/3 select the rover; Space stops;
+Q exits. Hold a motion key to keep moving. Releasing it stops after the
+key timeout (default 0.25 seconds).
+
+Press **O** to toggle between **PID** (`/<rover>/cmd_vel_target`) and
+**DIRECT** (`/<rover>/cmd_vel`). Switching stops the previous mode and
+discards motion keys queued in the same input batch. The status line shows
+the current mode, destination topic, subscriber count, and command.
+
+For outdoor operation without Vicon, run only the keyboard and rover-side
+control nodes. Stop the laptop PID processes first: they otherwise keep
+publishing zeros to the same `cmd_vel` topics. If the laptop stack runs in
+the default tmux session, stop that stack with `tmux kill-session -t rover`
+after stopping the vehicles. Do not start `start_rover_stack.sh` outdoors.
+Start the keyboard directly in open-loop mode:
+
+```bash
+python3 keyboard_ctrl.py --direct --speed 0.2 --turn 0.4
+```
+
+DIRECT requires a subscriber and no other publisher on the selected output
+topic. `BLOCKED_OTHER_PUBLISHER` means a PID or another teleop must be stopped.
+Only the active mode publishes commands. Open-loop operation needs the Mesh
+network, but no Vicon, EKF, PID, or `192.168.1.x` network.
+
+For custom topic names, supply corresponding `--topics` and `--direct-topics`
+lists in the same rover order. Without `--direct-topics`, direct names are
+inferred by changing `/cmd_vel_target` to `/cmd_vel`.
 
 ## Rover requirements
 
@@ -118,6 +160,7 @@ nonzero target be tested.
 |---|---|
 | `start_rover_stack.sh` | Starts laptop Vicon, EKF, and PID processes |
 | `fastdds_mesh.xml` | Pins Fast DDS to the laptop Mesh address |
+| `keyboard_ctrl.py` | PID-target or direct open-loop keyboard control |
 | `ekf_estimator/ekf_vicon_velocity_estimator.py` | Vicon pose/velocity EKF |
 | `movement_controller/velocity_tracking_controller.py` | Velocity PID tracker |
 | `mesh_transport/` | Inactive custom UDP transport retained as a fallback |
