@@ -1,143 +1,106 @@
-# Vicon EKF/PID with Mesh cmd_vel forwarding
+# Vicon EKF/PID over ROS 2 Mesh DDS
 
-This branch contains only the real-rover control path for `roverpi1`,
-`roverpi2`, and `roverpi3`:
+This directory runs the laptop side of the real-rover control path for
+`roverpi1`, `roverpi2`, and `roverpi3`.
 
 ```text
-Vicon host (lab Wi-Fi)
+Vicon server (192.168.1.x)
         |
         v
 dual-homed laptop
-  one Vicon client
-  three EKFs
+  Vicon client
+  three Vicon EKFs
   three PID velocity trackers
         |
-        | only final cmd_vel, UDP over the Mesh LAN
+        | ROS 2 DDS over the 192.168.50.x Mesh network
         +----------------+----------------+
         v                v                v
      roverpi1         roverpi2         roverpi3
-  UDP receiver     UDP receiver     UDP receiver
-        |                |                |
-  local /cmd_vel   local /cmd_vel   local /cmd_vel
+ /roverpi1/cmd_vel  /roverpi2/cmd_vel  /roverpi3/cmd_vel
 ```
 
-Vicon pose, EKF odometry, and velocity estimates remain on the laptop. They do
-not need to cross the Mesh network because the closed-loop EKF/PID calculation
-runs on the laptop. Each rover receives only the final actuator command.
+The Vicon client connects to the Vicon server through normal IP routing. ROS 2
+DDS is pinned to the laptop's Mesh address by `fastdds_mesh.xml`. The
+laptop and rovers use ROS domain ID `4` and communicate directly through ROS 2
+topics; no custom UDP command bridge is started by the main script.
 
-## Topic contract on the laptop
+## Topic contract
 
-| Rover | Vicon input | PID target input | PID output sent over Mesh |
+| Rover | Vicon input | PID target input | PID output consumed by rover |
 |---|---|---|---|
 | `roverpi1` | `/vicon/roverpi1/roverpi1` | `/roverpi1/cmd_vel_target` | `/roverpi1/cmd_vel` |
 | `roverpi2` | `/vicon/roverpi2/roverpi2` | `/roverpi2/cmd_vel_target` | `/roverpi2/cmd_vel` |
 | `roverpi3` | `/vicon/roverpi3/roverpi3` | `/roverpi3/cmd_vel_target` | `/roverpi3/cmd_vel` |
 
-The EKF also publishes `/<rover>/velocity_estimate` and
-`/<rover>/ekf_odom` locally on the laptop.
+Each EKF also publishes `/<rover>/velocity_estimate` and
+`/<rover>/ekf_odom` on the laptop.
 
-The PID still needs a target on `/<rover>/cmd_vel_target`. This repository no
-longer contains a policy or decision layer. If no other local node or manual
-publisher supplies that target, the PID deliberately outputs zero.
+The PID needs a target on `/<rover>/cmd_vel_target`. Without a fresh target,
+or when the Vicon velocity estimate becomes stale, the PID publishes a zero
+command.
 
 ## Laptop setup
 
-The laptop needs two working interfaces and routes:
+The laptop needs both routes:
 
-- lab Wi-Fi route to the Vicon server;
-- Mesh route to the three rover IP addresses.
+- a lab-network route to the Vicon server, default `192.168.1.115`;
+- a Mesh route to the rovers on `192.168.50.0/24`.
 
-Start the stack by providing the rover Mesh IPv4 addresses:
+The default Fast DDS configuration selects address `192.168.50.50`. Change
+the interface whitelist in `fastdds_mesh.xml` if the laptop Mesh IP changes.
+
+Start the stack:
 
 ```bash
 cd ~/ros2-vicon-receiver/scripts
-
-LAPTOP_MESH_IP=192.168.50.1 \
-MESH_ROVERPI1_IP=192.168.50.11 \
-MESH_ROVERPI2_IP=192.168.50.12 \
-MESH_ROVERPI3_IP=192.168.50.13 \
 ./start_rover_stack.sh
 ```
 
-Replace these example addresses with the addresses assigned by the Mesh
-hardware. `LAPTOP_MESH_IP` is optional: when omitted, Linux routing selects the
-source interface. Setting it explicitly is preferable on a dual-homed laptop.
-
-Other variables:
+Optional variables:
 
 | Variable | Default | Purpose |
 |---|---:|---|
-| `VICON_HOST` | `192.168.1.115` | Vicon server on lab Wi-Fi |
-| `MESH_CMD_PORT` | `42000` | UDP command port on all rovers |
-| `ROS_DOMAIN_ID` | `4` | Laptop-side ROS 2 domain |
-| `MESH_FORWARDING` | `1` | Set to `0` for local EKF/PID testing |
+| `VICON_HOST` | `192.168.1.115` | Vicon server on the lab network |
+| `ROS_DOMAIN_ID` | `4` | Shared ROS 2 domain for laptop and rovers |
+| `ROS_LOCALHOST_ONLY` | `0` | Allows DDS communication over the Mesh |
+| `RMW_IMPLEMENTATION` | `rmw_fastrtps_cpp` | Required DDS implementation |
+| `FASTRTPS_DEFAULT_PROFILES_FILE` | `fastdds_mesh.xml` | Fast DDS Mesh configuration |
 | `TMUX_SESSION` | `rover` | tmux session name |
 
-The script creates the tmux windows `vicon`, `roverpi1`, `roverpi2`,
-`roverpi3`, and `mesh`.
+The script creates the tmux windows `vicon`, `roverpi1`, `roverpi2`, and
+`roverpi3`.
 
-If this stack still runs inside a Galactic Docker container, that container
-must be able to route packets through the laptop's Mesh interface. Host
-networking is the simplest arrangement; a bridge-isolated container will need
-an explicit route and permission to send UDP to the Mesh subnet.
+## Rover requirements
 
-## Rover setup
+Each rover must:
 
-Copy this directory, or at least `mesh_transport/` and
-`start_rover_receiver.sh`, to each rover. Start exactly one receiver on each
-physical rover.
+- be reachable through the `192.168.50.0/24` Mesh network;
+- use `ROS_DOMAIN_ID=4` and `ROS_LOCALHOST_ONLY=0`;
+- subscribe to its namespaced `geometry_msgs/msg/Twist` topic, such as
+  `/roverpi1/cmd_vel`;
+- implement its own command timeout that stops the rover when DDS commands
+  stop arriving.
 
-On roverpi1:
-
-```bash
-LAPTOP_MESH_IP=10.42.0.1 ./start_rover_receiver.sh roverpi1
-```
-
-On roverpi2 and roverpi3:
-
-```bash
-LAPTOP_MESH_IP=10.42.0.1 ./start_rover_receiver.sh roverpi2
-LAPTOP_MESH_IP=10.42.0.1 ./start_rover_receiver.sh roverpi3
-```
-
-Each receiver publishes `geometry_msgs/msg/Twist` on its rover-local
-`/cmd_vel`. Override this only if the actuator bridge uses another topic:
-
-```bash
-CMD_VEL_TOPIC=/motor/cmd_vel ./start_rover_receiver.sh roverpi1
-```
-
-The optional `LAPTOP_MESH_IP` filter makes the receiver reject UDP packets from
-other Mesh hosts. Allow UDP port `42000` through each rover's firewall.
-
-## Safety behavior
-
-- The laptop PID outputs zero when its target or Vicon velocity becomes stale.
-- Each rover receiver republishes the latest command at 30 Hz.
-- If no valid UDP command arrives for 0.25 seconds, the receiver publishes zero.
-- Commands are tagged with rover name, sender session, and sequence number;
-  malformed, wrong-rover, duplicate, and out-of-order packets are discarded.
-- The receiver clamps linear speed to `1.25 m/s` and angular speed to
-  `3.30 rad/s` by default.
-
-The UDP transport is intentionally one-way. It provides link-loss stopping but
-not delivery acknowledgement. If command acknowledgement or rover telemetry is
-needed later, add a separate status channel rather than forwarding the whole
-ROS graph.
+The final requirement is important: the laptop PID publishes zero when its
+inputs become stale, but it cannot publish that zero after the Mesh link itself
+has failed. Link-loss stopping must therefore be enforced on the rover.
 
 ## Bring-up checks
 
-On the laptop, confirm Vicon and EKF data before publishing a nonzero target:
+Confirm the Mesh route and ROS graph:
+
+```bash
+ping -c 4 192.168.50.102
+ROS_DOMAIN_ID=4 ros2 node list
+ROS_DOMAIN_ID=4 ros2 topic info --verbose /roverpi1/cmd_vel
+```
+
+The topic should report a subscription from the rover's actuator node. Confirm
+Vicon and EKF data before publishing a nonzero target:
 
 ```bash
 ros2 topic hz /vicon/roverpi1/roverpi1
 ros2 topic echo /roverpi1/velocity_estimate
-```
-
-Confirm the Mesh route:
-
-```bash
-ping 10.42.0.11
 ```
 
 Publish a zero target first:
@@ -146,25 +109,20 @@ Publish a zero target first:
 ros2 topic pub --once /roverpi1/cmd_vel_target geometry_msgs/msg/Twist '{}'
 ```
 
-On roverpi1, verify the local output:
+Only after the zero-command and rover-side timeout checks pass should a low
+nonzero target be tested.
 
-```bash
-ros2 topic echo /cmd_vel
-```
-
-Only after those checks should a low nonzero target be tested.
-
-## Remaining code
+## Files
 
 | Path | Purpose |
 |---|---|
-| `start_rover_stack.sh` | Laptop Vicon, EKF, PID, and Mesh sender startup |
-| `start_rover_receiver.sh` | Physical-rover Mesh receiver startup |
+| `start_rover_stack.sh` | Starts laptop Vicon, EKF, and PID processes |
+| `fastdds_mesh.xml` | Pins Fast DDS to the laptop Mesh address |
 | `ekf_estimator/ekf_vicon_velocity_estimator.py` | Vicon pose/velocity EKF |
 | `movement_controller/velocity_tracking_controller.py` | Velocity PID tracker |
-| `mesh_transport/cmd_vel_sender.py` | Laptop ROS-to-UDP sender |
-| `mesh_transport/cmd_vel_receiver.py` | Rover UDP-to-ROS receiver |
-| `mesh_transport/protocol.py` | Fixed command packet format |
+| `mesh_transport/` | Inactive custom UDP transport retained as a fallback |
+| `start_rover_receiver.sh` | Inactive custom UDP receiver launcher |
 
-The old Jazzy/Galactic policy bridge, Docker bridge launcher, PX4 helper, and
-unused custom ROS messages have been removed.
+The `mesh_transport` path is not used by `start_rover_stack.sh`. It remains in
+the repository only in case future Mesh experiments require fixed-IP unicast
+or a transport independent of DDS discovery.

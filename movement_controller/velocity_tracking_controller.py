@@ -8,7 +8,7 @@ Architecture:
   target source                ->  /roverpi1/cmd_vel_target
   ekf_vicon_velocity_estimator ->  /roverpi1/velocity_estimate
   this node                    ->  /roverpi1/cmd_vel
-  Mesh UDP sender              ->  physical rover
+  ROS 2 DDS over Mesh          ->  physical rover
 
 Key changes from the previous asymmetric controller:
   1) Do NOT use v_target directly as feedforward by default.
