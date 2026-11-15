@@ -56,11 +56,30 @@ cd ~/ros2-vicon-receiver/scripts
 ./start_rover_stack.sh
 ```
 
+Before rebuilding tmux, the launcher checks the Vicon interface, routing and
+TCP port. By default, it repairs only the Vicon server's `/32` host route to
+use `wlo1`, without changing the Mesh subnet or default routes. The interface's
+current IPv4 address is detected automatically. Both `ip` and legacy `route`
+are supported. Route repair requires `NET_ADMIN` in the relevant network
+namespace; an already correct route needs no administrative route changes.
+If any check fails, the existing tmux session is preserved.
+
+Use `VICON_INTERFACE=<lab-interface>` if the lab connection uses another name,
+or `VICON_ROUTE_MODE=check` to verify routing without changing it. A nondefault
+port can be set with `VICON_PORT`; a port included in `VICON_HOST=host:port`
+takes precedence. The direct-route repair assumes the Vicon server is on the
+interface's own subnet. Configure an appropriate gateway route separately
+for remote subnets. These are startup checks: to survive a later network
+reconnect, also configure the Vicon host route persistently on the host.
+
 Optional variables:
 
 | Variable | Default | Purpose |
 |---|---:|---|
 | `VICON_HOST` | `192.168.1.115` | Vicon server on the lab network |
+| `VICON_INTERFACE` | `wlo1` | Lab interface for Vicon TCP traffic |
+| `VICON_PORT` | `801` | Vicon DataStream TCP port |
+| `VICON_ROUTE_MODE` | `fix` | Repair the Vicon host route, or `check` without mutation |
 | `ROS_DOMAIN_ID` | `4` | Shared ROS 2 domain for laptop and rovers |
 | `ROS_LOCALHOST_ONLY` | `0` | Allows DDS communication over the Mesh |
 | `RMW_IMPLEMENTATION` | `rmw_fastrtps_cpp` | Required DDS implementation |
@@ -159,6 +178,7 @@ nonzero target be tested.
 | Path | Purpose |
 |---|---|
 | `start_rover_stack.sh` | Starts laptop Vicon, EKF, and PID processes |
+| `vicon_preflight.py` | Checks Vicon routing/TCP and repairs its host route before startup |
 | `fastdds_mesh.xml` | Pins Fast DDS to the laptop Mesh address |
 | `keyboard_ctrl.py` | PID-target or direct open-loop keyboard control |
 | `ekf_estimator/ekf_vicon_velocity_estimator.py` | Vicon pose/velocity EKF |
