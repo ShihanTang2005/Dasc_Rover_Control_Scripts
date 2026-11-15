@@ -35,6 +35,8 @@ Measurement:
 
 Notes:
   - Vicon translation is assumed to be in mm, converted to meters.
+  - A fixed body-frame offset can move the Vicon object origin to the rover's
+    calibrated geometric center before the EKF update.
   - This first version does not use cmd_vel as control input. It estimates velocity
     only from Vicon pose plus the unicycle motion model.
 """
@@ -87,6 +89,11 @@ class EkfViconVelocityEstimator(Node):
         self.declare_parameter("velocity_topic", "/roverpi1/velocity_estimate")
         self.declare_parameter("odom_topic", "/roverpi1/ekf_odom")
 
+        # Body-frame vector from the raw Vicon object origin to the calibrated
+        # rover center. Body x is forward and body y is left, in meters.
+        self.declare_parameter("vicon_to_center_x_m", 0.0)
+        self.declare_parameter("vicon_to_center_y_m", 0.0)
+
         # Frames
         self.declare_parameter("frame_id", "map")
         self.declare_parameter("child_frame_id", "roverpi1/base_link_ekf")
@@ -123,6 +130,12 @@ class EkfViconVelocityEstimator(Node):
         self.vicon_topic = self.get_parameter("vicon_topic").value
         self.velocity_topic = self.get_parameter("velocity_topic").value
         self.odom_topic = self.get_parameter("odom_topic").value
+        self.vicon_to_center_x_m = float(
+            self.get_parameter("vicon_to_center_x_m").value
+        )
+        self.vicon_to_center_y_m = float(
+            self.get_parameter("vicon_to_center_y_m").value
+        )
         self.frame_id = self.get_parameter("frame_id").value
         self.child_frame_id = self.get_parameter("child_frame_id").value
 
@@ -169,6 +182,11 @@ class EkfViconVelocityEstimator(Node):
         self.get_logger().info(f"Publishing velocity estimate: {self.velocity_topic}")
         self.get_logger().info(f"Publishing EKF odometry: {self.odom_topic}")
         self.get_logger().info(
+            "Vicon origin -> calibrated center: "
+            f"x={self.vicon_to_center_x_m:+.4f} m, "
+            f"y={self.vicon_to_center_y_m:+.4f} m"
+        )
+        self.get_logger().info(
             "State = [x, y, yaw, v, omega]; measurement = [x_vicon, y_vicon, yaw_vicon]"
         )
 
@@ -181,6 +199,10 @@ class EkfViconVelocityEstimator(Node):
             float(msg.z_rot),
             float(msg.w),
         )
+        c = math.cos(yaw)
+        s = math.sin(yaw)
+        x_m += c * self.vicon_to_center_x_m - s * self.vicon_to_center_y_m
+        y_m += s * self.vicon_to_center_x_m + c * self.vicon_to_center_y_m
         return x_m, y_m, yaw
 
     def predict(self, dt: float):

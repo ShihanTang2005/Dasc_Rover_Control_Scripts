@@ -9,6 +9,32 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WORKSPACE_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 ROVERS=(roverpi1 roverpi2 roverpi3)
 
+# Body-frame correction from each raw Vicon object origin to the calibrated
+# rover center. Body x is forward and body y is left, in meters.
+declare -A VICON_TO_CENTER_X_M=(
+    [roverpi1]="0.0218"
+    [roverpi2]="-0.0037"
+    [roverpi3]="-0.0273"
+)
+declare -A VICON_TO_CENTER_Y_M=(
+    [roverpi1]="0.0090"
+    [roverpi2]="0.0144"
+    [roverpi3]="-0.0069"
+)
+
+# Calibrated physical output limits. PID and feedforward gains use the original
+# defaults declared in movement_controller/velocity_tracking_controller.py.
+declare -A V_OUT_MAX=(
+    [roverpi1]="1.2313"
+    [roverpi2]="1.2857"
+    [roverpi3]="1.3135"
+)
+declare -A W_OUT_MAX=(
+    [roverpi1]="3.5008"
+    [roverpi2]="3.8472"
+    [roverpi3]="3.9351"
+)
+
 VICON_HOST="${VICON_HOST:-192.168.1.115}"
 VICON_BUFFER_SIZE="${VICON_BUFFER_SIZE:-10}"
 VICON_NAMESPACE="${VICON_NAMESPACE:-vicon}"
@@ -94,11 +120,11 @@ window_index=1
 for rover in "${ROVERS[@]}"; do
     tmux new-window -d -t "$SESSION:$window_index" -n "$rover"
     run_in_pane "$SESSION:$rover.0" \
-        "python3 ekf_estimator/ekf_vicon_velocity_estimator.py --ros-args -r __node:=${rover}_ekf -p vicon_topic:=/$VICON_NAMESPACE/$rover/$rover -p velocity_topic:=/$rover/velocity_estimate -p odom_topic:=/$rover/ekf_odom -p child_frame_id:=$rover/base_link_ekf"
+        "python3 ekf_estimator/ekf_vicon_velocity_estimator.py --ros-args -r __node:=${rover}_ekf -p vicon_topic:=/$VICON_NAMESPACE/$rover/$rover -p velocity_topic:=/$rover/velocity_estimate -p odom_topic:=/$rover/ekf_odom -p child_frame_id:=$rover/base_link_ekf -p vicon_to_center_x_m:=${VICON_TO_CENTER_X_M[$rover]} -p vicon_to_center_y_m:=${VICON_TO_CENTER_Y_M[$rover]}"
 
     tmux split-window -h -t "$SESSION:$rover"
     run_in_pane "$SESSION:$rover.1" \
-        "python3 movement_controller/velocity_tracking_controller.py --ros-args -r __node:=${rover}_velocity_controller -p target_topic:=/$rover/cmd_vel_target -p velocity_estimate_topic:=/$rover/velocity_estimate -p output_topic:=/$rover/cmd_vel -p stale_velocity_fallback:=zero"
+        "python3 movement_controller/velocity_tracking_controller.py --ros-args -r __node:=${rover}_velocity_controller -p target_topic:=/$rover/cmd_vel_target -p velocity_estimate_topic:=/$rover/velocity_estimate -p output_topic:=/$rover/cmd_vel -p stale_velocity_fallback:=zero -p v_out_max:=${V_OUT_MAX[$rover]} -p w_out_max:=${W_OUT_MAX[$rover]}"
     tmux select-layout -t "$SESSION:$rover" even-horizontal >/dev/null
     window_index=$((window_index + 1))
 done
