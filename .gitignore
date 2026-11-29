@@ -1,3 +1,14 @@
 .vscode/
 __pycache__/
 *.pyc
+log
+install
+build
+.vscode_backup
+tmp
+*.csv
+velocity_logs
+test_code
+ekf_velocity_logs
+legacy_code
+cmd_vel_target_test_logs
